@@ -52,6 +52,10 @@ class TamperEvidentAuditLog:
             if not line.strip():
                 continue
             raw = json.loads(line)
+            allowed = set(getattr(AuditRecord, 'model_fields', {}) or getattr(AuditRecord, '__dataclass_fields__', {}) or raw.keys())
+            extra = sorted(set(raw) - allowed)
+            if extra:
+                raise ValueError(f'AUDIT_CHAIN_BROKEN: unexpected fields {extra}')
             records.append(AuditRecord(**raw))
         return records
 
