@@ -1,0 +1,8 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-70.39,-23.65]},"properties":{"id":"DEP-LI-02","kind":"DEPOSIT","mineral":"LITHIUM"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[170.50,-45.87]},"properties":{"id":"HUB-PAC-01","kind":"PROCESSING_HUB"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[103.82,1.26]},"properties":{"id":"PORT-SG-01","kind":"PORT"}}
+  ]
+}
