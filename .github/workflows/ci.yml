@@ -32,6 +32,8 @@ jobs:
           pip install pytest pydantic matplotlib
 
       - name: Run verification pipeline
+        env:
+          PYTHONPATH: .
         run: make verify
 
       - name: Upload verification artifacts
