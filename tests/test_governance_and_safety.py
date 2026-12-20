@@ -6,6 +6,7 @@ from src.geo.geo_models import GeoPoint
 from src.governance.audit_log import TamperEvidentAuditLog
 from src.safety.gates import GateAction, evaluate_procurement_gate
 
+
 def test_cost_ledger_buckets_and_duplicate_po():
     ledger = CostLedger()
     ledger.record(LedgerEntry("PO-1", "CAPEX", 1000.0, 600.0, 500.0))
@@ -16,6 +17,13 @@ def test_cost_ledger_buckets_and_duplicate_po():
 
     with pytest.raises(ValueError, match="Duplicate PO ID"):
         ledger.record(LedgerEntry("PO-1", "CAPEX", 100.0, 100.0, 100.0))
+
+
+def test_cost_ledger_rejects_paid_exceeding_accrued():
+    ledger = CostLedger()
+    with pytest.raises(ValueError, match="Paid exceeds accrued"):
+        ledger.record(LedgerEntry("PO-BAD", "WORKING_CAPITAL", 500.0, 200.0, 250.0))
+
 
 def test_audit_log_tamper_detection(tmp_path: Path):
     log = TamperEvidentAuditLog(tmp_path / "audit.jsonl")
@@ -30,6 +38,7 @@ def test_audit_log_tamper_detection(tmp_path: Path):
     ok_after, msg = log.verify_integrity()
     assert ok_after is False
     assert "Hash mismatch" in msg
+
 
 def test_safety_and_epistemic_gates():
     sanctioned = GeoPoint(
@@ -53,5 +62,15 @@ def test_safety_and_epistemic_gates():
         lon=-70.39,
         sanction_or_export_flag=False,
     )
+    res_quarantine = evaluate_procurement_gate(
+        clear, confidence=0.95, budget_utilization=0.3, assay_verified=False
+    )
+    assert res_quarantine.action == GateAction.QUARANTINE
+
+    res_freeze = evaluate_procurement_gate(
+        clear, confidence=0.95, budget_utilization=0.97, assay_verified=True
+    )
+    assert res_freeze.action == GateAction.FREEZE_COMMITMENT
+
     res_abstain = evaluate_procurement_gate(clear, confidence=0.45, budget_utilization=0.4)
     assert res_abstain.action == GateAction.ABSTAIN_HUMAN_REVIEW
