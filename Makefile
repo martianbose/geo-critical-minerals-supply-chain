@@ -1,7 +1,7 @@
 .PHONY: guard install test map verify
 
 guard:
-	@zsh scripts/guard_cwd.sh
+	@sh scripts/guard_cwd.sh
 
 install: guard
 	python -m pip install -e ".[dev,maps]"
