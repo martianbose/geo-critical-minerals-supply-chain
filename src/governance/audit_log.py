@@ -60,7 +60,10 @@ class TamperEvidentAuditLog:
         return records
 
     def verify_integrity(self) -> tuple[bool, str]:
-        records = self.read_records()
+        try:
+            records = self.read_records()
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            return False, f"AUDIT_CHAIN_BROKEN: {exc}"
         expected_prev = "GENESIS"
         for expected_seq, rec in enumerate(records, start=1):
             if rec.seq != expected_seq:
