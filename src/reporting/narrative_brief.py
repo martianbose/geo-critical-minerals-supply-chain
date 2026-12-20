@@ -5,6 +5,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field, model_validator
 
+from data.schemas.provenance import ProvenanceManifest
 from src.finance.cost_ledger import CostLedger
 from src.geo.geo_models import GeoPoint
 from src.governance.audit_log import TamperEvidentAuditLog
@@ -195,6 +196,7 @@ class ReconciliationFinding(BaseModel):
         "MISSING_LEDGER_PO",
         "EXPIRED_SIGNOFF",
         "MISSING_SIGNOFF",
+        "SYNTHETIC_FIXTURE_PRESENT",
     ]
     dialogue_id: str
     po_id: str
@@ -208,6 +210,7 @@ class NarrativeBrief(BaseModel):
     )
     headline_status: str
     bucket_totals: dict[str, dict[str, float]]
+    provenance_summary: dict[str, int] = Field(default_factory=dict)
     dialogue_logs: list[GateDialogueLog] = Field(default_factory=list)
     reconciliation_findings: list[ReconciliationFinding] = Field(default_factory=list)
     summary_lines: list[str] = Field(default_factory=list)
@@ -229,6 +232,10 @@ class NarrativeBrief(BaseModel):
                 f"paid={metrics.get('paid', 0.0):.2f}, "
                 f"unbilled_commit={metrics.get('unbilled_commit', 0.0):.2f}"
             )
+        if self.provenance_summary:
+            lines.extend(["", "## Provenance Summary"])
+            for kind, count in sorted(self.provenance_summary.items()):
+                lines.append(f"- **{kind}:** {count}")
         lines.extend(["", "## Gate Dialogues"])
         for dlg in self.dialogue_logs:
             signoff_state = (
@@ -282,6 +289,7 @@ def reconcile_brief_against_sources(
     brief: NarrativeBrief,
     ledger: CostLedger,
     audit_log: TamperEvidentAuditLog,
+    provenance_manifest: ProvenanceManifest | None = None,
     at_utc: datetime | None = None,
 ) -> list[ReconciliationFinding]:
     findings: list[ReconciliationFinding] = []
@@ -356,6 +364,26 @@ def reconcile_brief_against_sources(
                     )
                 )
 
+    if provenance_manifest is not None:
+        summary = provenance_manifest.summarize_by_kind()
+        brief.provenance_summary = summary
+        synthetic_ids = [
+            rec.dataset_id for rec in provenance_manifest.records if rec.is_synthetic()
+        ]
+        if synthetic_ids:
+            findings.append(
+                ReconciliationFinding(
+                    severity="WARN",
+                    code="SYNTHETIC_FIXTURE_PRESENT",
+                    dialogue_id="MANIFEST",
+                    po_id="PROVENANCE",
+                    detail=(
+                        "Executive brief includes synthetic fixtures "
+                        f"({', '.join(synthetic_ids)}); do not treat as verified filings."
+                    ),
+                )
+            )
+
     brief.reconciliation_findings = findings
     return findings
 
@@ -366,16 +394,23 @@ def build_narrative_brief(
     ledger: CostLedger,
     dialogues: list[GateDialogueLog],
     audit_log: TamperEvidentAuditLog | None = None,
+    provenance_manifest: ProvenanceManifest | None = None,
     at_utc: datetime | None = None,
 ) -> NarrativeBrief:
     buckets = ledger.summary_by_bucket()
     escalated_count = sum(1 for d in dialogues if d.is_escalated())
     blocked_count = sum(1 for d in dialogues if d.final_action == GateAction.BLOCK)
+    prov_summary = (
+        provenance_manifest.summarize_by_kind()
+        if provenance_manifest is not None
+        else {}
+    )
 
     brief = NarrativeBrief(
         title=title,
         headline_status="PENDING",
         bucket_totals=buckets,
+        provenance_summary=prov_summary,
         dialogue_logs=list(dialogues),
         summary_lines=[
             f"Evaluated {len(dialogues)} procurement dialogues ({escalated_count} escalated).",
@@ -389,16 +424,38 @@ def build_narrative_brief(
             brief=brief,
             ledger=ledger,
             audit_log=audit_log,
+            provenance_manifest=provenance_manifest,
             at_utc=at_utc,
         )
+    elif provenance_manifest is not None:
+        synthetic_ids = [
+            rec.dataset_id for rec in provenance_manifest.records if rec.is_synthetic()
+        ]
+        if synthetic_ids:
+            findings = [
+                ReconciliationFinding(
+                    severity="WARN",
+                    code="SYNTHETIC_FIXTURE_PRESENT",
+                    dialogue_id="MANIFEST",
+                    po_id="PROVENANCE",
+                    detail=(
+                        "Executive brief includes synthetic fixtures "
+                        f"({', '.join(synthetic_ids)}); do not treat as verified filings."
+                    ),
+                )
+            ]
+            brief.reconciliation_findings = findings
 
     errors = sum(1 for f in findings if f.severity == "ERROR")
+    warnings = sum(1 for f in findings if f.severity == "WARN")
     if errors:
         status = f"INTEGRITY_HOLD ({errors} reconciliation errors)"
     elif blocked_count:
         status = f"BLOCKED ({blocked_count} hard block, {escalated_count} escalated)"
     elif escalated_count:
         status = f"ESCALATED ({escalated_count} items awaiting review)"
+    elif warnings:
+        status = f"CLEAR_WITH_WARNINGS ({warnings} warnings)"
     else:
         status = "CLEAR (all evaluated POs allowed)"
 

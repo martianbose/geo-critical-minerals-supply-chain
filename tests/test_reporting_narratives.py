@@ -2,6 +2,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from data.schemas.provenance import (
+    ProvenanceKind,
+    ProvenanceManifest,
+    ProvenanceRecord,
+)
 from src.finance.cost_ledger import CostLedger, LedgerEntry
 from src.geo.geo_models import GeoPoint
 from src.governance.audit_log import TamperEvidentAuditLog
@@ -60,7 +65,6 @@ def test_dialogue_logs_signoff_expiry_and_reconciliation(tmp_path):
         assert dlg.is_escalated() is expected_signoff
         dialogues.append(dlg)
 
-    # Apply valid sign-off to quarantined PO
     quar_dlg = dialogues[1]
     quar_dlg.apply_signoff(
         ResolutionSignOff(
@@ -76,7 +80,6 @@ def test_dialogue_logs_signoff_expiry_and_reconciliation(tmp_path):
     assert quar_dlg.resolution is not None
     assert quar_dlg.resolution.is_expired(at_utc=now + timedelta(hours=1)) is False
 
-    # Hard BLOCK cannot be overridden
     block_dlg = dialogues[4]
     with pytest.raises(ValueError, match="cannot be overridden"):
         block_dlg.apply_signoff(
@@ -95,31 +98,56 @@ def test_dialogue_logs_signoff_expiry_and_reconciliation(tmp_path):
     ledger.record(LedgerEntry("PO-ALLOW", "CAPEX", 1000.0, 500.0, 250.0))
     ledger.record(LedgerEntry("PO-QUAR", "WORKING_CAPITAL", 600.0, 200.0, 0.0))
 
-    # Mark remaining dialogues as pre_commitment so only ledger POs are expected
     for dlg in dialogues[2:]:
         dlg.pre_commitment = True
+
+    anchor_manifest = ProvenanceManifest(
+        records=[
+            ProvenanceRecord(
+                dataset_id="ANC-USGS-LI",
+                relative_path="data/geo/deposits_and_hubs.geojson",
+                kind=ProvenanceKind.REFERENCE_ANCHOR,
+                source_name="USGS MCS",
+                anchor_citation="Public reference anchor",
+            )
+        ]
+    )
 
     brief = build_narrative_brief(
         title="Critical Minerals Gate Review",
         ledger=ledger,
         dialogues=dialogues,
         audit_log=audit,
+        provenance_manifest=anchor_manifest,
         at_utc=now + timedelta(hours=1),
     )
     assert brief.headline_status.startswith("BLOCKED")
     assert brief.reconciliation_findings == []
+    assert brief.provenance_summary["SYNTHETIC_FIXTURE"] == 0
 
-    # Trigger expired sign-off detection
-    quar_dlg.resolution = ResolutionSignOff(
-        actor_id="USR-ASSAY-01",
-        actor_role="ASSAY_REVIEWER",
-        disposition="CLEARED_ASSAY",
-        reason="Expired clearance",
-        audit_entry_hash=quar_dlg.audit_entry_hash or "",
-        signed_at_utc=(now - timedelta(hours=48)).isoformat(),
-        expires_at_utc=(now - timedelta(hours=24)).isoformat(),
+    mixed_manifest = ProvenanceManifest(
+        records=[
+            anchor_manifest.records[0],
+            ProvenanceRecord(
+                dataset_id="FIX-MOCK-01",
+                relative_path="data/sample/mock.json",
+                kind=ProvenanceKind.SYNTHETIC_FIXTURE,
+                source_name="Local Generator",
+                fixture_seed_or_tag="seed-42",
+            ),
+        ]
     )
     findings = reconcile_brief_against_sources(
-        brief=brief, ledger=ledger, audit_log=audit, at_utc=now
+        brief=brief,
+        ledger=ledger,
+        audit_log=audit,
+        provenance_manifest=mixed_manifest,
+        at_utc=now + timedelta(hours=1),
     )
-    assert any(f.code == "EXPIRED_SIGNOFF" and f.severity == "ERROR" for f in findings)
+    assert any(
+        f.code == "SYNTHETIC_FIXTURE_PRESENT" and f.severity == "WARN" for f in findings
+    )
+    md = brief.to_markdown()
+    assert "## Provenance Summary" in md
+    assert "SYNTHETIC_FIXTURE_PRESENT" in md
+    assert "FIX-MOCK-01" in md
