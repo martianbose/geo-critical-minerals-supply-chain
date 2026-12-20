@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,6 +13,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+      MPLBACKEND: Agg
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -25,8 +29,9 @@ jobs:
       - name: Guard working directory
         run: sh scripts/guard_cwd.sh
 
-      - name: Verify package layout
+      - name: Ensure package markers and artifact dir
         run: |
+          mkdir -p artifacts src data/schemas
           test -f src/__init__.py || touch src/__init__.py
           test -f data/schemas/__init__.py || touch data/schemas/__init__.py
 
@@ -36,10 +41,10 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           python -m pip install pytest pydantic matplotlib
 
-      - name: Run verification pipeline
-        env:
-          PYTHONPATH: .
-        run: make verify
+      - name: Run pytest collection and verify target
+        run: |
+          python -m pytest --collect-only -q tests/
+          make verify
 
       - name: Upload verification artifacts
         if: always()
