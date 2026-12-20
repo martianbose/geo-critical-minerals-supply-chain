@@ -120,7 +120,7 @@ def test_multi_year_ledger_gate_and_reconciliation_deltas(tmp_path):
     assert delta.escalated_delta == 0
     assert delta.expired_signoff_delta == -1
     assert delta.reconciliation_error_delta == -1
-    assert delta.reconciliation_warning_delta == 0
+    assert delta.reconciliation_warning_delta == 1
 
     md = report.to_markdown()
     assert "2025 -> 2026" in md

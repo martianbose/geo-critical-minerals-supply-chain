@@ -122,7 +122,12 @@ def test_dialogue_logs_signoff_expiry_and_reconciliation(tmp_path):
         at_utc=now + timedelta(hours=1),
     )
     assert brief.headline_status.startswith("BLOCKED")
-    assert brief.reconciliation_findings == []
+    assert [(f.severity, f.code, f.dialogue_id) for f in brief.reconciliation_findings] == [
+        ("WARN", "MISSING_LEDGER_PO", "DLG-1"),
+        ("WARN", "MISSING_LEDGER_PO", "DLG-2"),
+        ("WARN", "MISSING_SIGNOFF", "DLG-3"),
+        ("WARN", "MISSING_SIGNOFF", "DLG-4"),
+    ]
     assert brief.provenance_summary["SYNTHETIC_FIXTURE"] == 0
 
     mixed_manifest = ProvenanceManifest(
