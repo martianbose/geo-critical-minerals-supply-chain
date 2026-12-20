@@ -7,7 +7,13 @@ from pydantic import BaseModel, Field
 
 from src.finance.cost_ledger import CostLedger
 from src.geo.geo_models import GeoPoint
-from src.safety.gates import GateAction, GateDecision
+from typing import Protocol
+from src.safety.gates import GateAction
+
+
+class GateDecisionLike(Protocol):
+    action: GateAction
+    reason: str
 
 SpeakerRole = Literal[
     "PROCUREMENT_AGENT",
@@ -63,7 +69,7 @@ def build_dialogue_log(
     dialogue_id: str,
     po_id: str,
     point: GeoPoint,
-    decision: GateDecision,
+    decision: GateDecisionLike,
     requester_note: str,
     audit_entry_hash: str | None = None,
 ) -> GateDialogueLog:
